@@ -3,6 +3,7 @@ package com.martinsdev.pedidos.infra.security;
 import com.auth0.jwt.JWT;
 import com.auth0.jwt.algorithms.Algorithm;
 import com.auth0.jwt.exceptions.JWTVerificationException;
+import com.auth0.jwt.interfaces.DecodedJWT;
 import com.martinsdev.pedidos.infra.exception.InvalidTokenException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
@@ -13,14 +14,20 @@ public class TokenVerifier {
 
     private final PublicKeyProvider publicKeyProvider;
 
-    public String verify(String token) {
+    public AuthenticatedUser verify(String token) {
         try {
             Algorithm algorithm = Algorithm.RSA256(publicKeyProvider.rsaPublicKey(), null);
-            return JWT.require(algorithm)
+            DecodedJWT verify = JWT.require(algorithm)
                     .withIssuer("auth-service")
                     .build()
-                    .verify(token)
-                    .getSubject();
+                    .verify(token);
+
+            if ((verify.getClaim("user_id").asString() == null || verify.getClaim("user_id").asString().isBlank())
+                    || (verify.getSubject() == null || verify.getSubject().is())) {
+                throw new InvalidTokenException("Invalid or expired token JWT");
+            }
+
+            return new AuthenticatedUser(verify.getClaim("user_id").asString(), verify.getSubject());
 
         } catch (JWTVerificationException exception){
             throw new InvalidTokenException("Invalid or expired token JWT", exception);
