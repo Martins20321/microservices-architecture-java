@@ -23,7 +23,7 @@ public class TokenVerifier {
                     .verify(token);
 
             if ((verify.getClaim("user_id").asString() == null || verify.getClaim("user_id").asString().isBlank())
-                    || (verify.getSubject() == null || verify.getSubject().is())) {
+                    || (verify.getSubject() == null || verify.getSubject().isBlank())) {
                 throw new InvalidTokenException("Invalid or expired token JWT");
             }
 
