@@ -9,10 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.core.io.buffer.DataBuffer;
 import org.springframework.core.io.buffer.DataBufferFactory;
-import org.springframework.http.HttpHeaders;
-import org.springframework.http.HttpStatus;
-import org.springframework.http.HttpStatusCode;
-import org.springframework.http.MediaType;
+import org.springframework.http.*;
 import org.springframework.http.server.reactive.ServerHttpResponse;
 import org.springframework.stereotype.Component;
 import org.springframework.web.server.ServerWebExchange;
@@ -42,7 +39,7 @@ public class JwtAuthenticationFilter implements WebFilter {
     public Mono<Void> filter(ServerWebExchange exchange, WebFilterChain chain) {
         try {
 
-            if (!rotasPublicas.contains(String.valueOf(exchange.getRequest().getPath()))) {
+            if (!rotasPublicas.contains(String.valueOf(exchange.getRequest().getPath())) || exchange.getRequest().getMethod() != HttpMethod.POST) {
                 String token = recuperarToken(exchange);
 
                 if (token == null) {
