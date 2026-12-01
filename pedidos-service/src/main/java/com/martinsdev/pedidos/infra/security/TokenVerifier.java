@@ -8,6 +8,8 @@ import com.martinsdev.pedidos.infra.exception.InvalidTokenException;
 import lombok.RequiredArgsConstructor;
 import org.springframework.stereotype.Service;
 
+import java.util.List;
+
 @Service
 @RequiredArgsConstructor
 public class TokenVerifier {
