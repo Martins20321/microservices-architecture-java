@@ -7,6 +7,7 @@ import jakarta.servlet.ServletException;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import lombok.RequiredArgsConstructor;
+import org.springframework.http.HttpMethod;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -24,32 +25,36 @@ public class SecurityFilter extends OncePerRequestFilter {
 
     private final TokenVerifier tokenVerifier;
     private final ObjectMapper objectMapper;
-
+    private static final List<String> rotasLiberadas = List.of("/actuator/health", "/actuator/info","/actuator/prometheus",
+            "/swagger-ui/index.html", "/swagger-ui.html", "/v3/api-docs");
+    
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
 
         String token = recuperarToken(request);
 
-        try{
-            if (token == null) {
-                throw new InvalidTokenException("The JWT token wasn't sent in the request");
+        if (!shouldNotFilter(request)) {
+            try{
+                if (token == null) {
+                    throw new InvalidTokenException("The JWT token wasn't sent in the request");
+                }
+
+                AuthenticatedUser authenticatedUser = tokenVerifier.verify(token);
+
+                UsernamePasswordAuthenticationToken authenticationToken = new UsernamePasswordAuthenticationToken(authenticatedUser, null, List.of());
+                SecurityContextHolder.getContext().setAuthentication(authenticationToken);
+
+            } catch (InvalidTokenException e) {
+                HttpStatus status = HttpStatus.UNAUTHORIZED;
+                String error = "Invalid Token";
+                ErrorResponse errorResponse = new ErrorResponse(Instant.now(), status.value(), error, e.getMessage(), request.getRequestURI());
+
+                String errorJson = objectMapper.writeValueAsString(errorResponse);
+                response.setStatus(status.value());
+                response.setContentType("application/json");
+                response.getWriter().write(errorJson);
+                return;
             }
-
-            AuthenticatedUser authenticatedUser = tokenVerifier.verify(token);
-
-            UsernamePasswordAuthenticationToken authenticationToken = new UsernamePasswordAuthenticationToken(authenticatedUser, null, List.of());
-            SecurityContextHolder.getContext().setAuthentication(authenticationToken);
-
-        } catch (InvalidTokenException e) {
-            HttpStatus status = HttpStatus.UNAUTHORIZED;
-            String error = "Invalid Token";
-            ErrorResponse errorResponse = new ErrorResponse(Instant.now(), status.value(), error, e.getMessage(), request.getRequestURI());
-
-            String errorJson = objectMapper.writeValueAsString(errorResponse);
-            response.setStatus(status.value());
-            response.setContentType("application/json");
-            response.getWriter().write(errorJson);
-            return;
         }
 
         filterChain.doFilter(request, response);
@@ -63,5 +68,11 @@ public class SecurityFilter extends OncePerRequestFilter {
         }
 
         return null;
+    }
+
+    protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
+        String path = request.getRequestURI(); // caminho da requisicao
+
+        return rotasLiberadas.contains(path) && request.getMethod().equals(HttpMethod.GET.toString());
     }
 }
