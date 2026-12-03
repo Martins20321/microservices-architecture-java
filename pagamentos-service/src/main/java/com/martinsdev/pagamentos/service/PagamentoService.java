@@ -21,6 +21,7 @@ import io.opentelemetry.api.GlobalOpenTelemetry;
 import io.opentelemetry.context.Context;
 import io.opentelemetry.context.propagation.TextMapSetter;
 import lombok.RequiredArgsConstructor;
+import lombok.extern.slf4j.Slf4j;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
@@ -36,6 +37,7 @@ import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
+@Slf4j
 public class PagamentoService {
 
     private final PagamentoRepository repository;
@@ -182,6 +184,7 @@ public class PagamentoService {
 
     //Métodos de fallback
     public PagamentoResponseDTO fallbackCriarPagamento(PagamentoCriarRequestDTO pagamentoDTO, Exception e) {
-        throw new ServiceUnavailableException("Serviço de pedidos indisponível no momento. Tente novamente mais tarde.");
+        log.error("Fallback de criar pagamento, motivado pelo: ", e);
+        throw new ServiceUnavailableException("Serviço indisponível no momento. Tente novamente mais tarde.");
     }
 }
