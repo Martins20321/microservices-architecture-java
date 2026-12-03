@@ -12,6 +12,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
+import org.springframework.util.AntPathMatcher;
 import org.springframework.web.filter.OncePerRequestFilter;
 import tools.jackson.databind.ObjectMapper;
 
@@ -26,7 +27,8 @@ public class SecurityFilter extends OncePerRequestFilter {
     private final TokenVerifier tokenVerifier;
     private final ObjectMapper objectMapper;
     private static final List<String> rotasLiberadas = List.of("/actuator/health", "/actuator/info","/actuator/prometheus",
-            "/swagger-ui/index.html", "/swagger-ui.html", "/v3/api-docs");
+            "/swagger-ui/**", "/swagger-ui.html/", "/v3/api-docs/**");
+    private static final AntPathMatcher matcher = new AntPathMatcher();
     
     @Override
     protected void doFilterInternal(HttpServletRequest request, HttpServletResponse response, FilterChain filterChain) throws ServletException, IOException {
@@ -70,9 +72,10 @@ public class SecurityFilter extends OncePerRequestFilter {
         return null;
     }
 
-    protected boolean shouldNotFilter(HttpServletRequest request) throws ServletException {
+    @Override
+    protected boolean shouldNotFilter(HttpServletRequest request) {
         String path = request.getRequestURI(); // caminho da requisicao
 
-        return rotasLiberadas.contains(path) && request.getMethod().equals(HttpMethod.GET.toString());
+        return rotasLiberadas.stream().anyMatch(rota -> matcher.match(rota, path)) && request.getMethod().equals(HttpMethod.GET.toString());
     }
 }
