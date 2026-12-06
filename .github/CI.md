@@ -12,7 +12,7 @@ Os Dockerfiles e o Compose original mantêm suas referências de imagem. Os dige
 ## Política de segurança
 
 - A SCA compara o candidato com o SHA da base do PR. Em pushes para `main`, usa a revisão anterior. Em `ci/**`, usa a `main` do repositório original. O OSV analisa as duas revisões em uma chamada. O relatório preserva todos os avisos e registra os dois SHAs.
-- Avisos em produção de gravidade alta, crítica ou desconhecida bloqueiam quando a exposição é nova. A comparação usa módulo, pacote, versão e aliases. Levar uma dependência vulnerável de teste para produção também pode bloquear. Avisos preexistentes e exclusivos de teste continuam visíveis. Consideramos `compile`, `runtime`, `provided` e `system` potencialmente de produção.
+- Avisos em produção de gravidade alta, crítica ou desconhecida bloqueiam quando a exposição é nova. A comparação usa módulo, pacote, versão e aliases. Levar uma dependência vulnerável de teste para produção também pode bloquear. Consideramos `compile`, `runtime`, `provided` e `system` potencialmente de produção. Avisos preexistentes, de teste e de build continuam visíveis. A análise inclui processadores de anotações da árvore Maven que o CycloneDX não colocou no SBOM original.
 - Erros do scanner, falhas de resolução e divergências entre SBOM, árvore Maven e resposta do OSV bloqueiam. Se o inventário de módulos Maven mudar, atualize a cobertura da CI no mesmo PR. O código bruto do scanner aparece no resumo. O CSV lista as versões de correção declaradas pelos avisos, cuja compatibilidade não foi testada. A análise cobre dependências Maven. Não mede alcançabilidade nem examina código Java ou camadas de imagens.
 
 ## Análise estática de segurança

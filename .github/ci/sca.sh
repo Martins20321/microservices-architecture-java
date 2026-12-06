@@ -53,7 +53,8 @@ collect() {
       "-DoutputDirectory=$target" -DoutputFormat=json -DincludeTestScope=true -Dcyclonedx.skipAttach=true
     )
     (cd "$source/$module" && "${maven[@]}" "${args[@]}")
-    scan_inputs+=(--lockfile "$target/bom.json")
+    python3 "$scripts/sca_policy.py" prepare "$target"
+    scan_inputs+=(--lockfile "$target/resolved.cdx.json")
   done
 }
 

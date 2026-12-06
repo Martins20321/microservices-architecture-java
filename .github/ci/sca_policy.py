@@ -5,10 +5,11 @@ import csv
 import json
 from pathlib import Path
 import sys
-from urllib.parse import unquote
+from urllib.parse import quote, unquote
 
 
 PRODUCTION = {"compile", "runtime", "provided", "system"}
+BUILD_ONLY = {"annotationProcessor"}
 BLOCKING = {"alta", "crítica", "desconhecida"}
 
 
@@ -29,7 +30,7 @@ def maven_tree(path):
 
     def visit(node, direct):
         scope = node["scope"]
-        if scope not in PRODUCTION | {"test"}:
+        if scope not in PRODUCTION | BUILD_ONLY | {"test"}:
             raise ValueError(f"Escopo Maven inesperado em {path}: {scope!r}")
         item = dependencies[(f"{node['groupId']}:{node['artifactId']}", node["version"])]
         item["scopes"].add(scope)
@@ -40,6 +41,22 @@ def maven_tree(path):
     for child in read(path).get("children", []):
         visit(child, True)
     return dependencies
+
+
+def prepare_bom(directory):
+    path = directory / "bom.json"
+    original = read(path)
+    components = original["components"]
+    present = {coordinate(component["purl"]) for component in components}
+    dependencies = maven_tree(directory / "tree.json")
+    missing = dependencies.keys() - present
+    for name, version in sorted(missing):
+        if not dependencies[(name, version)]["scopes"] <= BUILD_ONLY:
+            raise ValueError(f"Dependência ausente no SBOM de {directory}: {name} {version}")
+        namespace, artifact = name.split(":", 1)
+        components.append({"type": "library", "group": namespace, "name": artifact, "version": version,
+                           "purl": f"pkg:maven/{quote(namespace, safe='')}/{quote(artifact, safe='')}@{quote(version, safe='')}"})
+    (directory / "resolved.cdx.json").write_text(json.dumps(original, ensure_ascii=False), encoding="utf-8")
 
 
 def severity(group, records):
@@ -55,7 +72,7 @@ def severity(group, records):
 
 
 def findings(persistent_report, scan_results):
-    for bom_path in sorted(persistent_report.glob("*/*/bom.json")):
+    for bom_path in sorted(persistent_report.glob("*/*/resolved.cdx.json")):
         revision, module = bom_path.parts[-3:-1]
         expected = {coordinate(component["purl"]) for component in read(bom_path).get("components", [])}
         dependencies = maven_tree(bom_path.with_name("tree.json"))
@@ -75,14 +92,15 @@ def findings(persistent_report, scan_results):
                 associations.update(ids)
                 level, score = severity(group, members)
                 dependency = dependencies[(name, version)]
+                scopes = dependency["scopes"]
+                usage = "produção" if scopes & PRODUCTION else "build" if scopes & BUILD_ONLY else "teste"
                 fixed = {event["fixed"] for record in members for affected in record.get("affected", [])
                          if affected["package"]["name"] == name for affected_range in affected.get("ranges", [])
                          if affected_range["type"] != "GIT" for event in affected_range["events"] if "fixed" in event}
                 yield {
                     "revisao": revision, "modulo": module, "pacote": name, "versao": version,
                     "origem": "direta" if dependency["direct"] else "transitiva",
-                    "uso": "produção" if dependency["scopes"] & PRODUCTION else "teste",
-                    "escopos_maven": ", ".join(sorted(dependency["scopes"])),
+                    "uso": usage, "escopos_maven": ", ".join(sorted(scopes)),
                     "gravidade": level, "cvss_maximo": score, "ids_osv": ", ".join(sorted(ids)),
                     "aliases": ", ".join(sorted(aliases)),
                     "correcao": ", ".join(sorted(fixed)) if fixed else "não indicada no OSV",
@@ -150,4 +168,7 @@ def main(report_dir, scanner_exit):
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1]), int(sys.argv[2])))
+    if sys.argv[1] == "prepare":
+        prepare_bom(Path(sys.argv[2]))
+    else:
+        sys.exit(main(Path(sys.argv[1]), int(sys.argv[2])))
