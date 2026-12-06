@@ -1,15 +1,20 @@
 # CI do backend Java
 
-O workflow valida PRs para `main` e pushes em `main` ou `ci/**`. Usa Java 17, o Maven Wrapper dos serviços e Maven para o CDK. PostgreSQL, MongoDB, RabbitMQ e Redis sobem apenas no runner, com imagens fixadas por digest, portas de loopback e credenciais fictícias. As chaves JWT são geradas a cada execução.
+O workflow tem dois jobs independentes. Ambos rodam em PRs para `main` e em pushes em `main` ou `ci/**`. Usam Java 17, o Maven Wrapper dos serviços e Maven para o CDK. PostgreSQL, MongoDB, RabbitMQ e Redis sobem apenas na validação funcional, com imagens fixadas por digest, portas de loopback e credenciais fictícias. As chaves JWT são geradas a cada execução.
 
 - Maven compila os módulos e executa os testes existentes. Os serviços são verificados em sequência e uma falha deixa a etapa vermelha mesmo se os módulos seguintes passarem.
 - O teste de integração inicia os JARs e usa o Gateway e o Eureka reais. A instância de teste do Eureka atualiza seu cache de respostas mais frequentemente para reduzir a espera de inicialização. O fluxo exercita login, reserva, aprovação, recusa e estoque insuficiente com dados fictícios. Notificações, e-mail e desempenho ficam fora do cenário.
 - Docker Compose tem sua configuração validada sem iniciar a pilha. Os Dockerfiles originais de Pedidos e Pagamentos são construídos com os JARs gerados pelo Maven. As imagens ficam no runner.
-- CycloneDX gera um SBOM por módulo com dependências Maven resolvidas, incluindo dependências de teste. OSV consulta a base pública de avisos usando identificadores e versões de pacotes. Vulnerabilidades reportadas e falhas da ferramenta retornam erro. A verificação não abrange as camadas das imagens, serviços auxiliares ou código fonte Java.
-- O artefato `ci-reports` reúne XMLs Maven, relatório de integração, logs dos serviços de teste e resultados SCA disponíveis, inclusive quando etapas anteriores falham. Uma falha antes da produção de um relatório deixa esse relatório indisponível.
+- `ci-functional` reúne XMLs Maven, relatório JUnit e logs da integração. `ci-security` reúne os SBOMs, árvores Maven, relatório OSV integral, classificação em CSV e revisões comparadas. Ambos são publicados mesmo em falha, com os arquivos já gerados.
 
 Os Dockerfiles e o Compose original mantêm suas referências de imagem. Os digests dos serviços auxiliares devem ser atualizados em PRs revisados, com nova execução do CI. A entrega de alertas, k6 e o deploy AWS ficam fora do workflow.
 
+## Política de segurança
+
+- A SCA compara o candidato com o SHA da base do PR. Em pushes para `main`, usa a revisão anterior. Em `ci/**`, usa a `main` do repositório original. O OSV analisa as duas revisões em uma chamada. O relatório preserva todos os avisos e registra os dois SHAs.
+- Avisos em produção de gravidade alta, crítica ou desconhecida bloqueiam quando a exposição é nova. A comparação usa módulo, pacote, versão e aliases. Levar uma dependência vulnerável de teste para produção também pode bloquear. Avisos preexistentes e exclusivos de teste continuam visíveis. Consideramos `compile`, `runtime`, `provided` e `system` potencialmente de produção.
+- Erros do scanner, falhas de resolução ou divergências entre SBOM, árvore Maven e resposta do OSV bloqueiam. O código bruto do scanner aparece no resumo. Correções listadas no CSV são as versões declaradas pelos avisos. Elas não foram testadas pela CI. O OSV cobre dependências Maven. A análise não mede alcançabilidade, explora o código Java ou examina camadas de imagens.
+
 ## Análise estática de segurança
 
-CodeQL é viável em repositórios públicos e cobre Java. A abertura de um segundo workflow com análise de múltiplos módulos e publicação de resultados demanda validação do proprietário, em especial da política de forks. Nesta etapa mantemos um único workflow e as permissões de leitura. CycloneDX, OSV e os testes atuais oferecem cobertura de dependências e comportamento. A análise estática de segurança permanece pendente.
+CodeQL é viável em repositórios públicos e cobre Java. O proprietário pode avaliar o setup padrão em `main` ou um workflow próprio com build manual dos módulos. Antes de exigir o check em PRs, deve validar a aprovação de forks e o upload de SARIF com o evento `pull_request`. Não execute código de forks em `pull_request_target` com permissões elevadas. O CodeQL fica fora desta rodada. Os jobs atuais usam um token de leitura.
