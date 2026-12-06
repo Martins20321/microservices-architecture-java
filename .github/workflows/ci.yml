@@ -1,0 +1,121 @@
+name: Java CI
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main, 'ci/**']
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    name: Compilar e testar com Java 17
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_USER: ci
+          POSTGRES_PASSWORD: ci-local
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -h 127.0.0.1 -U ci"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      mongo:
+        image: mongo:8.0
+        ports:
+          - 27017:27017
+        options: >-
+          --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      rabbitmq:
+        image: rabbitmq:4.2
+        env:
+          RABBITMQ_DEFAULT_USER: ci
+          RABBITMQ_DEFAULT_PASS: ci-local
+        ports:
+          - 5672:5672
+        options: >-
+          --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+      redis:
+        image: redis:8
+        ports:
+          - 6379:6379
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 12
+
+    env:
+      EUREKA_CLIENT_REGISTERWITHEUREKA: 'false'
+      EUREKA_CLIENT_FETCHREGISTRY: 'false'
+      SPRING_DATASOURCE_USERNAME: ci
+      SPRING_DATASOURCE_PASSWORD: ci-local
+      SPRING_MONGODB_URI: mongodb://127.0.0.1:27017/pagamentos-ci
+      SPRING_RABBITMQ_HOST: 127.0.0.1
+      SPRING_RABBITMQ_USERNAME: ci
+      SPRING_RABBITMQ_PASSWORD: ci-local
+      SPRING_DATA_REDIS_HOST: 127.0.0.1
+      SPRING_MAIL_HOST: 127.0.0.1
+      SPRING_MAIL_USERNAME: ci@example.invalid
+      SPRING_MAIL_PASSWORD: ci-local
+      MANAGEMENT_TRACING_EXPORT_ENABLED: 'false'
+
+    steps:
+      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        with:
+          distribution: temurin
+          java-version: '17'
+          cache: maven
+
+      - name: Preparar bancos e chaves JWT de teste
+        env:
+          POSTGRES_CONTAINER: ${{ job.services.postgres.id }}
+        run: |
+          for database in auth_service pedidos_ms inventario_service; do
+            docker exec "$POSTGRES_CONTAINER" createdb -U ci "$database"
+          done
+
+          key_dir="$(mktemp -d "$RUNNER_TEMP/jwt.XXXXXX")"
+          openssl genpkey -algorithm RSA -pkeyopt rsa_keygen_bits:2048 -out "$key_dir/private.pem"
+          openssl pkey -in "$key_dir/private.pem" -pubout -out "$key_dir/public.pem"
+          {
+            printf 'JWT_PRIVATE_KEY_PATH=file:%s/private.pem\n' "$key_dir"
+            printf 'JWT_PUBLIC_KEY_PATH=file:%s/public.pem\n' "$key_dir"
+          } >> "$GITHUB_ENV"
+
+      - name: Verificar os módulos Spring Boot
+        run: |
+          for module in discovery gateway auth-service pedidos-service pagamentos-service inventario-service notificacoes-service; do
+            echo "::group::$module"
+            case "$module" in
+              auth-service) export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/auth_service ;;
+              pedidos-service) export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/pedidos_ms ;;
+              inventario-service) export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/inventario_service ;;
+              *) unset SPRING_DATASOURCE_URL ;;
+            esac
+            (cd "$module" && sh ./mvnw --batch-mode --no-transfer-progress verify)
+            echo "::endgroup::"
+          done
+
+      - name: Verificar o módulo de infraestrutura
+        run: mvn --batch-mode --no-transfer-progress -f infra/pom.xml verify
