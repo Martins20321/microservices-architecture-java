@@ -140,6 +140,9 @@ public class ProdutoService {
         Produto produto = repository.findById(id)
                 .orElseThrow(() -> new ResourceNotFoundException("Product not found by id: " + id));
 
+        // cria a chave se nao existia, se ja existia, nenhuma alteracao e feita
+        redisTemplate.opsForValue().setIfAbsent("estoque:" + produto.getId(), produto.getQuantidadeDisponivel());
+
         // redis garantindo atomicidade e isolamento - decrementa a quantidade disponivel pela quantidade a ser reservada e retorna a quantidade atual disponivel
         Long quantidadeAtualDisponivel = redisTemplate.opsForValue().decrement("estoque:" + produto.getId(), reservarProdutoDTO.quantidadeDesejada()); //DECRBY
 
