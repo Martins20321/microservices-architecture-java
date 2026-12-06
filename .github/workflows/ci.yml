@@ -20,42 +20,42 @@ jobs:
     timeout-minutes: 20
     services:
       postgres:
-        image: postgres:18
+        image: postgres:18@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: ci
           POSTGRES_PASSWORD: ci-local
         ports:
-          - 5432:5432
+          - '127.0.0.1:5432:5432'
         options: >-
           --health-cmd "pg_isready -h 127.0.0.1 -U ci"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
       mongo:
-        image: mongo:8.0
+        image: mongo:8.0@sha256:9441accde1ef1963cd2c03f8b375d0e68fd0eec1ee087fb5735a4a688023e4f4
         ports:
-          - 27017:27017
+          - '127.0.0.1:27017:27017'
         options: >-
           --health-cmd "mongosh --quiet --eval 'db.adminCommand({ping: 1})'"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
       rabbitmq:
-        image: rabbitmq:4.2
+        image: rabbitmq:4.2@sha256:0b7d3c89232873db9efac8827086e3a886be3a44e5fd44ad6576988458e1925f
         env:
           RABBITMQ_DEFAULT_USER: ci
           RABBITMQ_DEFAULT_PASS: ci-local
         ports:
-          - 5672:5672
+          - '127.0.0.1:5672:5672'
         options: >-
           --health-cmd "rabbitmq-diagnostics -q check_port_connectivity"
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
       redis:
-        image: redis:8
+        image: redis:8@sha256:0bcd6f821eb9c2f05eb90b2442f3dde12785a76d006f57b1c524a2ced486ff96
         ports:
-          - 6379:6379
+          - '127.0.0.1:6379:6379'
         options: >-
           --health-cmd "redis-cli ping"
           --health-interval 5s
@@ -63,8 +63,6 @@ jobs:
           --health-retries 12
 
     env:
-      EUREKA_CLIENT_REGISTERWITHEUREKA: 'false'
-      EUREKA_CLIENT_FETCHREGISTRY: 'false'
       SPRING_DATASOURCE_USERNAME: ci
       SPRING_DATASOURCE_PASSWORD: ci-local
       SPRING_MONGODB_URI: mongodb://127.0.0.1:27017/pagamentos-ci
@@ -79,9 +77,11 @@ jobs:
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
+        id: checkout
         with:
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
+        id: java
         with:
           distribution: temurin
           java-version: '17'
@@ -104,7 +104,13 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Verificar os módulos Spring Boot
+        id: spring
+        shell: bash
+        env:
+          EUREKA_CLIENT_REGISTERWITHEUREKA: 'false'
+          EUREKA_CLIENT_FETCHREGISTRY: 'false'
         run: |
+          status=0
           for module in discovery gateway auth-service pedidos-service pagamentos-service inventario-service notificacoes-service; do
             echo "::group::$module"
             case "$module" in
@@ -113,9 +119,45 @@ jobs:
               inventario-service) export SPRING_DATASOURCE_URL=jdbc:postgresql://127.0.0.1:5432/inventario_service ;;
               *) unset SPRING_DATASOURCE_URL ;;
             esac
-            (cd "$module" && sh ./mvnw --batch-mode --no-transfer-progress verify)
+            (cd "$module" && sh ./mvnw --batch-mode --no-transfer-progress verify) || status=$?
             echo "::endgroup::"
           done
+          exit "$status"
 
       - name: Verificar o módulo de infraestrutura
+        if: ${{ !cancelled() && steps.java.outcome == 'success' }}
         run: mvn --batch-mode --no-transfer-progress -f infra/pom.xml verify
+
+      - name: Testar login, pedido, pagamento e estoque
+        if: ${{ !cancelled() && steps.spring.outcome == 'success' }}
+        run: python3 .github/ci/integration.py "$RUNNER_TEMP/ci-reports/integration"
+
+      - name: Validar Docker Compose
+        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
+        env:
+          SLACK_WEBHOOK_URL: https://example.invalid/ci
+        run: docker compose -f docker-compose.yml config --quiet
+
+      - name: Construir imagem de Pedidos
+        if: ${{ !cancelled() && steps.spring.outcome == 'success' }}
+        run: docker build --pull --tag pedidos-ci pedidos-service
+
+      - name: Construir imagem de Pagamentos
+        if: ${{ !cancelled() && steps.spring.outcome == 'success' }}
+        run: docker build --pull --tag pagamentos-ci pagamentos-service
+
+      - name: Examinar dependências Maven com OSV
+        if: ${{ !cancelled() && steps.java.outcome == 'success' }}
+        run: bash .github/ci/sca.sh "$RUNNER_TEMP/ci-reports/sca"
+
+      - name: Publicar relatórios
+        if: ${{ always() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: ci-reports
+          if-no-files-found: warn
+          retention-days: 7
+          path: |
+            */target/surefire-reports/TEST-*.xml
+            */target/failsafe-reports/TEST-*.xml
+            ${{ runner.temp }}/ci-reports/
