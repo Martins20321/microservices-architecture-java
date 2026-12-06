@@ -21,6 +21,15 @@ base_dir="$(mktemp -d "$RUNNER_TEMP/sca-base.XXXXXX")"
 git archive "$base_sha" | tar -xf - -C "$base_dir"
 printf 'base=%s\ncandidate=%s\n' "$base_sha" "$(git rev-parse HEAD)" > "$report_dir/revisions.txt"
 
+modules=(discovery gateway auth-service pedidos-service pagamentos-service inventario-service notificacoes-service infra)
+expected_poms="$(printf '%s/pom.xml\n' "${modules[@]}" | LC_ALL=C sort)"
+base_poms="$(git ls-tree -r --name-only "$base_sha" | awk '/(^|\/)pom\.xml$/' | LC_ALL=C sort)"
+candidate_poms="$(git ls-files | awk '/(^|\/)pom\.xml$/' | LC_ALL=C sort)"
+if [[ "$base_poms" != "$expected_poms" || "$candidate_poms" != "$expected_poms" ]]; then
+  echo 'Mudou o inventário de módulos Maven. Atualize a cobertura da CI antes de prosseguir.' >&2
+  exit 1
+fi
+
 scanner="$RUNNER_TEMP/osv-scanner"
 url='https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64'
 curl --fail --silent --show-error --location --retry 3 --output "$scanner" "$url"
@@ -30,7 +39,7 @@ chmod +x "$scanner"
 scan_inputs=()
 collect() {
   local source="$1" revision="$2" module target
-  for module in discovery gateway auth-service pedidos-service pagamentos-service inventario-service notificacoes-service infra; do
+  for module in "${modules[@]}"; do
     target="$report_dir/$revision/$module"
     mkdir -p "$target"
     local -a maven=(mvn --batch-mode --no-transfer-progress)

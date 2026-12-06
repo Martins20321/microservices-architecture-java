@@ -61,9 +61,9 @@ def findings(persistent_report, scan_results):
         dependencies = maven_tree(bom_path.with_name("tree.json"))
         packages = scan_results.pop(bom_path.resolve())
         actual = {(entry["package"]["name"], entry["package"]["version"]) for entry in packages}
-        if not expected or expected != actual or not expected <= dependencies.keys():
+        if not expected or expected != actual or expected != dependencies.keys():
             raise ValueError(f"Cobertura incompleta ou divergente em {revision}/{module}: "
-                             f"SBOM={len(expected)}, OSV={len(actual)}, sem escopo={len(expected - dependencies.keys())}")
+                             f"SBOM={len(expected)}, OSV={len(actual)}, árvore={len(dependencies)}")
         for entry in packages:
             name, version = entry["package"]["name"], entry["package"]["version"]
             records = {record["id"]: record for record in entry.get("vulnerabilities", [])}
