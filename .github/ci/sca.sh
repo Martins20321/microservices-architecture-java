@@ -4,7 +4,8 @@ set -euo pipefail
 report_dir="$1"
 mkdir -p "$report_dir"
 scanner="$RUNNER_TEMP/osv-scanner"
-curl --fail --silent --show-error --location --retry 3 +  --output "$scanner" +  'https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64'
+url='https://github.com/google/osv-scanner/releases/download/v2.7.1/osv-scanner_linux_amd64'
+curl --fail --silent --show-error --location --retry 3 --output "$scanner" "$url"
 printf '%s  %s\n' 'fb7dab19a8bd9bbe5c3189f09d4b7ee1820c9553a23bac202648a56efd2f6ee8' "$scanner" | sha256sum --check
 chmod +x "$scanner"
 
@@ -17,7 +18,14 @@ for module in discovery gateway auth-service pedidos-service pagamentos-service 
   mkdir -p "$report_dir/$module"
   (
     cd "$module"
-    "${maven[@]}" org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom +      "-DoutputDirectory=$report_dir/$module" -DoutputFormat=json -DincludeTestScope=true +      -Dcyclonedx.skipAttach=true
+    args=(
+      org.cyclonedx:cyclonedx-maven-plugin:2.9.1:makeBom
+      "-DoutputDirectory=$report_dir/$module"
+      -DoutputFormat=json
+      -DincludeTestScope=true
+      -Dcyclonedx.skipAttach=true
+    )
+    "${maven[@]}" "${args[@]}"
   )
   bom="$report_dir/$module/bom.json"
   python3 -c 'import json, sys

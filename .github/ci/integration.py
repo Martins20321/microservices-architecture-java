@@ -101,6 +101,9 @@ class PurchaseFlow(unittest.TestCase):
         ]
         if module not in ("discovery", "gateway"):
             args.append("--management.server.address=127.0.0.1")
+        if module == "discovery":
+            # Keep discovery caching, but shorten its refresh interval for this test server.
+            args.append("--eureka.server.response-cache-update-interval-ms=2000")
         if database:
             args.append(f"--spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/{database}")
         log = self.resources.enter_context((REPORT_DIR / f"{module}.log").open("wb"))
