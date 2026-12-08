@@ -3,6 +3,7 @@ package com.martinsdev.pagamentos.service;
 import com.martinsdev.pagamentos.dto.PagamentoCriarRequestDTO;
 import com.martinsdev.pagamentos.dto.PagamentoResponseDTO;
 import com.martinsdev.pagamentos.event.PagamentoConcluidoEvent;
+import com.martinsdev.pagamentos.event.PagamentoConcluidoNotificacaoEvent;
 import com.martinsdev.pagamentos.event.PagamentoCriadoEvent;
 import com.martinsdev.pagamentos.event.PagamentoRecusadoEvent;
 import com.martinsdev.pagamentos.infra.client.PedidoClient;
@@ -12,6 +13,7 @@ import com.martinsdev.pagamentos.infra.client.dto.StatusPedido;
 import com.martinsdev.pagamentos.infra.exception.InvalidOperationException;
 import com.martinsdev.pagamentos.infra.exception.ResourceNotFoundException;
 import com.martinsdev.pagamentos.infra.exception.ServiceUnavailableException;
+import com.martinsdev.pagamentos.model.ItemSnapshot;
 import com.martinsdev.pagamentos.model.Pagamento;
 import com.martinsdev.pagamentos.model.enums.StatusPagamento;
 import com.martinsdev.pagamentos.repository.PagamentoRepository;
@@ -68,17 +70,21 @@ public class PagamentoService {
                 throw new InvalidOperationException("Cannot create payment for a cancelled order");
             }
 
-            List<ItemPedidoDTO> itens = pedido.itens();
+            List<ItemPedidoDTO> itens = pedido.itens(); // converte os itens recebidos em DTOs
+
             // obtendo o valor de cada item para montar o pagamento - extraindo o valor e agregando o valor em um unico
-            BigDecimal valor = itens.stream().map(ItemPedidoDTO::valorUnitario).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal valorTotal = itens.stream().map(item -> item.valorUnitario()
+                    .multiply(BigDecimal.valueOf(item.quantidade()))).reduce(BigDecimal.ZERO, BigDecimal::add);
 
             Pagamento pagamento = Pagamento.builder()
                     .pedidoId(pagamentoDTO.pedidoId())
-                    .valor(valor)
+                    .valor(valorTotal)
                     .status(StatusPagamento.PENDENTE)
                     .formaPagamento(pagamentoDTO.formaPagamento())
+                    .dataCriacaoPedido(pedido.dataCriacao())
                     .dataCriacao(LocalDateTime.now())
                     .dataAtualizacao(LocalDateTime.now())
+                    .itens(itens.stream().map(ItemSnapshot::new).toList()) // converte DTO para Snapshot
                     .build();
 
             repository.save(pagamento);
@@ -131,6 +137,27 @@ public class PagamentoService {
                     return message;
                 }
                 , correlationData);
+
+        // publicar uma nova mensagem especificamente ao servico de notificacoes para poder fazer a montagem do email
+        // em caso de uma das mensagens falhar, sera tratada futuramente com Transactional Outbox
+        CorrelationData correlationDataNotificacao = new CorrelationData(UUID.randomUUID().toString());
+        rabbitTemplate.convertAndSend("pagamentos.ex",
+                "pagamento.aprovado-notificacao", // routing key especifica
+                new PagamentoConcluidoNotificacaoEvent(pagamento.getPedidoId(),
+                        pagamento.getDataCriacaoPedido(),
+                        pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList(),
+                        pagamento.getValor()),
+                message -> {
+                    TextMapSetter<MessageProperties> setter = ((carrier, key, value) -> carrier.setHeader(key, value));
+
+                    GlobalOpenTelemetry.get()
+                            .getPropagators()
+                            .getTextMapPropagator()
+                            .inject(Context.current(), message.getMessageProperties(), setter);
+
+                    return message;
+                },
+                correlationDataNotificacao);
 
         return new PagamentoResponseDTO(pagamento);
     }
@@ -186,5 +213,12 @@ public class PagamentoService {
     public PagamentoResponseDTO fallbackCriarPagamento(PagamentoCriarRequestDTO pagamentoDTO, Exception e) {
         log.error("Fallback de criar pagamento, motivado pelo: ", e);
         throw new ServiceUnavailableException("Serviço indisponível no momento. Tente novamente mais tarde.");
+    }
+
+    private static PagamentoConcluidoNotificacaoEvent.Item converterItemSnapshot(ItemSnapshot itemSnapshot) {
+        return new PagamentoConcluidoNotificacaoEvent.Item(itemSnapshot.produtoId(),
+                itemSnapshot.nome(),
+                itemSnapshot.quantidade(),
+                itemSnapshot.valorUnitario());
     }
 }

@@ -8,6 +8,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
+import java.util.List;
 
 @Document(collection = "pagamentos")
 @NoArgsConstructor
@@ -25,6 +26,9 @@ public class Pagamento {
     private BigDecimal valor;
     private StatusPagamento status;
     private FormaPagamento formaPagamento;
+    private LocalDateTime dataCriacaoPedido;
     private LocalDateTime dataCriacao;
     private LocalDateTime dataAtualizacao;
+
+    private List<ItemSnapshot> itens;
 }
