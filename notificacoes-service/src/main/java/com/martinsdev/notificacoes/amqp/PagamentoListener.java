@@ -2,6 +2,7 @@ package com.martinsdev.notificacoes.amqp;
 
 import com.martinsdev.notificacoes.dto.PedidoDTO;
 import com.martinsdev.notificacoes.event.PagamentoConcluidoEvent;
+import com.martinsdev.notificacoes.event.PagamentoConcluidoNotificacaoEvent;
 import com.martinsdev.notificacoes.event.PagamentoRecusadoEvent;
 import com.martinsdev.notificacoes.infra.client.PedidoClient;
 import com.rabbitmq.client.Channel;
@@ -34,24 +35,22 @@ public class PagamentoListener {
     private String destinatario; //Fixo por enquanto, iremos adicionar autenticacao
 
     @RabbitListener(queues = "pagamento.aprovado-notificacao", containerFactory = "simpleRabbitListenerContainerFactory")
-    public void receivePagamentoAprovado(@Payload PagamentoConcluidoEvent pagamentoConcluidoEvent,
+    public void receivePagamentoAprovado(@Payload PagamentoConcluidoNotificacaoEvent pagamentoConcluidoEvent,
                                          Channel channel,
                                          @Header(AmqpHeaders.DELIVERY_TAG) Long deliveryTag) throws IOException {
 
-        // Se comunicando para obter as informações do pedido - Via rede
-        PedidoDTO pedido = pedidoClient.buscarPedido(pagamentoConcluidoEvent.pedidoId());
-
         //iterando e já formatando os pedidos
-        String itensFormatados = pedido.itens().stream().map(item ->
-                                " - Quantidade: " + item.quantidade() + "\n"
+        String itensFormatados = pagamentoConcluidoEvent.itens().stream().map(item ->
+                                " - Produto: " + item.nome() + "\n"
+                                + " - Quantidade: " + item.quantidade() + "\n"
                                 + " - Valor: R$ " + item.valorUnitario())
                 .collect(Collectors.joining("\n"));
 
-        String dataFormatada = pedido.dataCriacao().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm:ss"));
+        String dataFormatada = pagamentoConcluidoEvent.dataCriacaoPedido().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm:ss"));
 
         SimpleMailMessage mailMessage = new SimpleMailMessage();
         mailMessage.setTo(destinatario);
-        mailMessage.setSubject("Pagamento confirmado - Pedido #" + pedido.id());
+        mailMessage.setSubject("Pagamento confirmado - Pedido #" + pagamentoConcluidoEvent.pedidoId());
         mailMessage.setText(String.format("""
                         Prezado(a) cliente,
                 
@@ -66,12 +65,12 @@ public class PagamentoListener {
                 
                         Atenciosamente,
                         Equipe de Atendimento
-                """, pedido.id(), dataFormatada, itensFormatados));
+                """, pagamentoConcluidoEvent.pedidoId(), dataFormatada, itensFormatados));
 
         mailSender.send(mailMessage);
         channel.basicAck(deliveryTag, false); //Só confirma a mensagem depois do envio da mensagem
 
-        log.info("[CONFIRM] Email enviado com sucesso referente ao pedido: " + pedido.id());
+        log.info("[CONFIRM] Email enviado com sucesso referente ao pedido: {}", pagamentoConcluidoEvent.pedidoId());
     }
 
     @RabbitListener(queues = "pagamento.recusado-notificacao", containerFactory = "simpleRabbitListenerContainerFactory")
