@@ -58,14 +58,16 @@ public class PagamentoListener {
                 
                         Itens do pedido:
                         %s
-                
+                        
+                        Valor total do pedido: R$ %.2f
+                        
                         Seu pedido está confirmado e seguirá para as próximas etapas de processamento.
                 
                         Agradecemos a confiança em nossos serviços.
                 
                         Atenciosamente,
                         Equipe de Atendimento
-                """, pagamentoConcluidoEvent.pedidoId(), dataFormatada, itensFormatados));
+                """, pagamentoConcluidoEvent.pedidoId(), dataFormatada, itensFormatados, pagamentoConcluidoEvent.valorTotal()));
 
         mailSender.send(mailMessage);
         channel.basicAck(deliveryTag, false); //Só confirma a mensagem depois do envio da mensagem
