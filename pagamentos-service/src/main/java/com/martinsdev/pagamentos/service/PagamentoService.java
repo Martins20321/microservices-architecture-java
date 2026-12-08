@@ -145,7 +145,8 @@ public class PagamentoService {
                 "pagamento.aprovado-notificacao", // routing key especifica
                 new PagamentoConcluidoNotificacaoEvent(pagamento.getPedidoId(),
                         pagamento.getDataCriacaoPedido(),
-                        pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList()),
+                        pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList(),
+                        pagamento.getValor()),
                 message -> {
                     TextMapSetter<MessageProperties> setter = ((carrier, key, value) -> carrier.setHeader(key, value));
 
