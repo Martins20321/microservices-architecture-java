@@ -12,6 +12,7 @@ import com.martinsdev.pagamentos.infra.client.dto.StatusPedido;
 import com.martinsdev.pagamentos.infra.exception.InvalidOperationException;
 import com.martinsdev.pagamentos.infra.exception.ResourceNotFoundException;
 import com.martinsdev.pagamentos.infra.exception.ServiceUnavailableException;
+import com.martinsdev.pagamentos.model.ItemSnapshot;
 import com.martinsdev.pagamentos.model.Pagamento;
 import com.martinsdev.pagamentos.model.enums.StatusPagamento;
 import com.martinsdev.pagamentos.repository.PagamentoRepository;
@@ -68,17 +69,21 @@ public class PagamentoService {
                 throw new InvalidOperationException("Cannot create payment for a cancelled order");
             }
 
-            List<ItemPedidoDTO> itens = pedido.itens();
+            List<ItemPedidoDTO> itens = pedido.itens(); // converte os itens recebidos em DTOs
+
             // obtendo o valor de cada item para montar o pagamento - extraindo o valor e agregando o valor em um unico
-            BigDecimal valor = itens.stream().map(ItemPedidoDTO::valorUnitario).reduce(BigDecimal.ZERO, BigDecimal::add);
+            BigDecimal valorTotal = itens.stream().map(item -> item.valorUnitario()
+                    .multiply(BigDecimal.valueOf(item.quantidade()))).reduce(BigDecimal.ZERO, BigDecimal::add);
 
             Pagamento pagamento = Pagamento.builder()
                     .pedidoId(pagamentoDTO.pedidoId())
-                    .valor(valor)
+                    .valor(valorTotal)
                     .status(StatusPagamento.PENDENTE)
                     .formaPagamento(pagamentoDTO.formaPagamento())
+                    .dataCriacaoPedido(pedido.dataCriacao())
                     .dataCriacao(LocalDateTime.now())
                     .dataAtualizacao(LocalDateTime.now())
+                    .itens(itens.stream().map(ItemSnapshot::new).toList()) // converte DTO para Snapshot
                     .build();
 
             repository.save(pagamento);
