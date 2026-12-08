@@ -1,7 +1,8 @@
-"""Run the packaged Spring services and verify the purchase flow over HTTP."""
+"""Verify the purchase flow over HTTP and capture the approval email locally."""
 
 import json
 from contextlib import ExitStack
+from datetime import datetime
 from decimal import Decimal
 from pathlib import Path
 import subprocess
@@ -20,6 +21,8 @@ AUTH = "/auth-service/v1/auth"
 ORDERS = "/pedidos-service/v1/pedidos"
 PAYMENTS = "/pagamentos-service/v1/pagamentos"
 PRODUCTS = "/inventario-service/v1/produtos"
+MAILPIT = "http://127.0.0.1:8025/api/v1"
+MAIL_RECIPIENT = "ci@example.invalid"
 
 
 def request(method, url, data=None, token=None):
@@ -107,6 +110,14 @@ class PurchaseFlow(unittest.TestCase):
             args.append("--eureka.server.response-cache-update-interval-ms=2000")
         if database:
             args.append(f"--spring.datasource.url=jdbc:postgresql://127.0.0.1:5432/{database}")
+        if module == "notificacoes-service":
+            args.extend([
+                "--spring.mail.host=127.0.0.1", "--spring.mail.port=1025",
+                f"--spring.mail.username={MAIL_RECIPIENT}",
+                f"--spring.mail.properties[mail.smtp.from]={MAIL_RECIPIENT}",
+                "--spring.mail.properties[mail.smtp.auth]=false",
+                "--spring.mail.properties[mail.smtp.starttls.enable]=false",
+            ])
         log = self.resources.enter_context((REPORT_DIR / f"{module}.log").open("wb"))
         process = subprocess.Popen(args, stdin=subprocess.DEVNULL, stdout=log, stderr=subprocess.STDOUT)
         self.resources.callback(stop, process)
@@ -143,6 +154,26 @@ class PurchaseFlow(unittest.TestCase):
         wait_for(final_order_status, lambda: self.api("GET", order_path, 200)["status"] == final_order_status, self.processes)
         expected_stock = available_after_reservation if decision == "aprovar" else available_before
         wait_for("saldo após a decisão", lambda: self.api("GET", product_path, 200)["quantidadeDisponivel"] == expected_stock, self.processes)
+        return order
+
+    def approval_email_id(self, order_id):
+        status, inbox = request("GET", f"{MAILPIT}/messages")
+        self.assertEqual(status, 200, "Consultar a caixa SMTP de teste")
+        subject = f"Pagamento confirmado - Pedido #{order_id}"
+        return next((message["ID"] for message in inbox["messages"] or [] if message["Subject"] == subject), None)
+
+    def assert_approval_email(self, order, product_name):
+        message_id = wait_for("e-mail de aprovação", lambda: self.approval_email_id(order["id"]), self.processes)
+        status, message = request("GET", f"{MAILPIT}/message/{message_id}")
+        self.assertEqual(status, 200, "Ler o e-mail de aprovação")
+        self.assertEqual([recipient["Address"] for recipient in message["To"]], [MAIL_RECIPIENT])
+        body = message["Text"]
+        order_date = datetime.fromisoformat(order["dataCriacao"]).strftime("%d/%m/%Y às %H:%M:%S")
+        self.assertIn(order_date, body)
+        self.assertIn(f"Produto: {product_name}", body)
+        self.assertIn("Quantidade: 2", body)
+        self.assertRegex(body, r"Valor: R\$ 12[.,]50")
+        self.assertRegex(body, r"Valor total do pedido: R\$ 25[.,]00")
 
     def test_login_purchase_and_stock(self):
         self.api("GET", ORDERS, 401)
@@ -155,8 +186,11 @@ class PurchaseFlow(unittest.TestCase):
             "nome": f"Caderno CI {suffix}", "descricao": "Dado fictício", "preco": 12.50, "quantidadeDisponivel": 3,
         })
         self.assertEqual(product["quantidadeDisponivel"], 3)
-        self.purchase(product["id"], 2, Decimal("25.00"), "aprovar", "CONFIRMADO")
         self.purchase(product["id"], 1, Decimal("12.50"), "recusar", "CANCELADO")
+        self.start("notificacoes-service", 0)
+        wait_for("Notificações", lambda: self.registered("notificacoes-service"), self.processes)
+        order = self.purchase(product["id"], 2, Decimal("25.00"), "aprovar", "CONFIRMADO")
+        self.assert_approval_email(order, product["nome"])
         self.api("POST", ORDERS, 400, {"itens": [{"produtoId": product["id"], "quantidade": 3}]})
         self.assertEqual(self.api("GET", f"{PRODUCTS}/{product['id']}", 200)["quantidadeDisponivel"], 1)
 

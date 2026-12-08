@@ -1,9 +1,10 @@
 # CI do backend Java
 
-O workflow tem dois jobs independentes. Ambos rodam em PRs para `main` e em pushes em `main` ou `ci/**`. Usam Java 17, o Maven Wrapper dos serviços e Maven para o CDK. PostgreSQL, MongoDB, RabbitMQ e Redis sobem apenas na validação funcional, com imagens fixadas por digest, portas de loopback e credenciais fictícias. As chaves JWT são geradas a cada execução.
+O workflow tem dois jobs independentes. Ambos rodam em PRs para `main` e em pushes em `main` ou `ci/**`. Usam Java 17, o Maven Wrapper dos serviços e Maven para o CDK. PostgreSQL, MongoDB, RabbitMQ, Redis e Mailpit sobem apenas na validação funcional, com imagens fixadas por digest, portas de loopback e credenciais fictícias. As chaves JWT são geradas a cada execução.
 
 - Maven compila os módulos e executa os testes existentes. Os serviços são verificados em sequência e uma falha deixa a etapa vermelha mesmo se os módulos seguintes passarem.
-- O teste de integração inicia os JARs e usa o Gateway e o Eureka reais. A instância de teste do Eureka atualiza seu cache de respostas mais frequentemente para reduzir a espera de inicialização. O fluxo usa dados fictícios para testar login, reserva, cálculo do total do pagamento com mais de uma unidade, aprovação, recusa e estoque insuficiente. Notificações, e-mail e desempenho ficam fora do cenário.
+- O teste de integração inicia os JARs e usa o Gateway e o Eureka reais. A instância de teste do Eureka atualiza seu cache de respostas mais frequentemente para reduzir a espera de inicialização. O fluxo usa dados fictícios para testar login, reserva, cálculo do total do pagamento com mais de uma unidade, aprovação, recusa e estoque insuficiente.
+- Na aprovação, o teste espera o e-mail do serviço de Notificações na caixa SMTP local do Mailpit. Assim, verifica a entrega do evento pelo RabbitMQ e os dados do e-mail: destinatário, data do pedido, produto, quantidade, preço unitário e total. A caixa de teste usa endereços fictícios. O envio por um provedor real, o e-mail de recusa e o desempenho ficam fora do cenário.
 - Docker Compose tem sua configuração validada sem iniciar a pilha. Os Dockerfiles originais de Pedidos e Pagamentos são construídos com os JARs gerados pelo Maven. As imagens ficam no runner.
 - `ci-functional` reúne XMLs Maven, relatório JUnit e logs da integração. `ci-security` reúne os SBOMs, árvores Maven, relatório OSV integral, classificação em CSV e revisões comparadas. Ambos são publicados mesmo em falha, com os arquivos já gerados.
 
