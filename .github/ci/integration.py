@@ -2,6 +2,7 @@
 
 import json
 from contextlib import ExitStack
+from decimal import Decimal
 from pathlib import Path
 import subprocess
 import sys
@@ -125,18 +126,23 @@ class PurchaseFlow(unittest.TestCase):
         self.assertEqual(status, expected, f"{method} {path}")
         return result
 
-    def purchase(self, product, decision, final_order_status):
-        order = self.api("POST", ORDERS, 201, {"itens": [{"produtoId": product, "quantidade": 1}]})
+    def purchase(self, product, quantity, expected_total, decision, final_order_status):
+        product_path = f"{PRODUCTS}/{product}"
+        available_before = self.api("GET", product_path, 200)["quantidadeDisponivel"]
+        available_after_reservation = available_before - quantity
+        order = self.api("POST", ORDERS, 201, {"itens": [{"produtoId": product, "quantidade": quantity}]})
         self.assertEqual(order["status"], "REALIZADO")
-        self.assertEqual(self.api("GET", f"{PRODUCTS}/{product}", 200)["quantidadeDisponivel"], 1 if decision == "aprovar" else 0)
+        self.assertEqual(self.api("GET", product_path, 200)["quantidadeDisponivel"], available_after_reservation)
         payment = self.api("POST", PAYMENTS, 201, {"pedidoId": order["id"], "formaPagamento": "PIX"})
         self.assertEqual(payment["status"], "PENDENTE")
+        self.assertEqual(Decimal(str(payment["valor"])), expected_total, "Total do pagamento")
         order_path = f"{ORDERS}/{order['id']}"
         wait_for("pedido pendente", lambda: self.api("GET", order_path, 200)["status"] == "AGUARDANDO_CONFIRMAR_PAGAMENTO", self.processes)
         payment = self.api("PATCH", f"{PAYMENTS}/{payment['id']}/{decision}", 200)
         self.assertEqual(payment["status"], "APROVADO" if decision == "aprovar" else "RECUSADO")
         wait_for(final_order_status, lambda: self.api("GET", order_path, 200)["status"] == final_order_status, self.processes)
-        wait_for("saldo de uma unidade", lambda: self.api("GET", f"{PRODUCTS}/{product}", 200)["quantidadeDisponivel"] == 1, self.processes)
+        expected_stock = available_after_reservation if decision == "aprovar" else available_before
+        wait_for("saldo após a decisão", lambda: self.api("GET", product_path, 200)["quantidadeDisponivel"] == expected_stock, self.processes)
 
     def test_login_purchase_and_stock(self):
         self.api("GET", ORDERS, 401)
@@ -146,11 +152,11 @@ class PurchaseFlow(unittest.TestCase):
         self.token = self.api("POST", AUTH + "/login", 200, credentials)["token"]
         self.assertEqual(len(self.token.split(".")), 3, "Login did not issue a JWT")
         product = self.api("POST", PRODUCTS, 201, {
-            "nome": f"Caderno CI {suffix}", "descricao": "Dado fictício", "preco": 12.50, "quantidadeDisponivel": 2,
+            "nome": f"Caderno CI {suffix}", "descricao": "Dado fictício", "preco": 12.50, "quantidadeDisponivel": 3,
         })
-        self.assertEqual(product["quantidadeDisponivel"], 2)
-        self.purchase(product["id"], "aprovar", "CONFIRMADO")
-        self.purchase(product["id"], "recusar", "CANCELADO")
+        self.assertEqual(product["quantidadeDisponivel"], 3)
+        self.purchase(product["id"], 2, Decimal("25.00"), "aprovar", "CONFIRMADO")
+        self.purchase(product["id"], 1, Decimal("12.50"), "recusar", "CANCELADO")
         self.api("POST", ORDERS, 400, {"itens": [{"produtoId": product["id"], "quantidade": 3}]})
         self.assertEqual(self.api("GET", f"{PRODUCTS}/{product['id']}", 200)["quantidadeDisponivel"], 1)
 
