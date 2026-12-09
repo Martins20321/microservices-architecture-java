@@ -1,0 +1,1 @@
+ALTER TABLE tb_item_pedido add column nome_produto VARCHAR(50) NOT NULL DEFAULT 'Não Informado';
