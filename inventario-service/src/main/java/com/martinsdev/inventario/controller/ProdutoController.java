@@ -2,6 +2,7 @@ package com.martinsdev.inventario.controller;
 
 import com.martinsdev.inventario.dto.*;
 import com.martinsdev.inventario.service.ProdutoService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -16,6 +17,7 @@ import java.net.URI;
 @RestController
 @RequestMapping("/v1/produtos")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "bearer-key")
 public class ProdutoController {
 
     private final ProdutoService service;
