@@ -3,6 +3,7 @@ package com.martinsdev.pedidos.controller;
 import com.martinsdev.pedidos.dto.PedidoCriarRequestDTO;
 import com.martinsdev.pedidos.dto.PedidoResponseDTO;
 import com.martinsdev.pedidos.service.PedidoService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -17,6 +18,7 @@ import java.net.URI;
 @RestController
 @RequestMapping("/v1/pedidos")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "bearer-key")
 public class PedidoController {
 
     private final PedidoService service;
