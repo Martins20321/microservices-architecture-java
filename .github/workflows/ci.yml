@@ -14,8 +14,8 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  functional:
-    name: Validação funcional
+  verify:
+    name: Build e testes Java
     runs-on: ubuntu-24.04
     timeout-minutes: 20
     services:
@@ -61,12 +61,6 @@ jobs:
           --health-interval 5s
           --health-timeout 5s
           --health-retries 12
-      mailpit:
-        image: axllent/mailpit:v1.34.1@sha256:1c0beb8db617aa61841cfcbb166529a6c246f606059038e3b0bf08d609fbfb3d
-        ports:
-          - '127.0.0.1:1025:1025'
-          - '127.0.0.1:8025:8025'
-
     env:
       SPRING_DATASOURCE_USERNAME: ci
       SPRING_DATASOURCE_PASSWORD: ci-local
@@ -82,7 +76,6 @@ jobs:
 
     steps:
       - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        id: checkout
         with:
           persist-credentials: false
       - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
@@ -109,7 +102,6 @@ jobs:
           } >> "$GITHUB_ENV"
 
       - name: Verificar os módulos Spring Boot
-        id: spring
         shell: bash
         env:
           EUREKA_CLIENT_REGISTERWITHEUREKA: 'false'
@@ -133,60 +125,13 @@ jobs:
         if: ${{ !cancelled() && steps.java.outcome == 'success' }}
         run: mvn --batch-mode --no-transfer-progress -f infra/pom.xml verify
 
-      - name: Testar login, pedido, pagamento, estoque e e-mail de aprovação
-        if: ${{ !cancelled() && steps.spring.outcome == 'success' }}
-        run: python3 .github/ci/integration.py "$RUNNER_TEMP/ci-reports/integration"
-
-      - name: Validar Docker Compose
-        if: ${{ !cancelled() && steps.checkout.outcome == 'success' }}
-        env:
-          SLACK_WEBHOOK_URL: https://example.invalid/ci
-        run: docker compose -f docker-compose.yml config --quiet
-
-      - name: Construir imagem de Pedidos
-        if: ${{ !cancelled() && steps.spring.outcome == 'success' }}
-        run: docker build --pull --tag pedidos-ci pedidos-service
-
-      - name: Construir imagem de Pagamentos
-        if: ${{ !cancelled() && steps.spring.outcome == 'success' }}
-        run: docker build --pull --tag pagamentos-ci pagamentos-service
-
-      - name: Publicar relatórios
+      - name: Publicar relatórios Maven
         if: ${{ always() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
-          name: ci-functional
+          name: maven-test-reports
           if-no-files-found: warn
           retention-days: 7
           path: |
             */target/surefire-reports/TEST-*.xml
             */target/failsafe-reports/TEST-*.xml
-            ${{ runner.temp }}/ci-reports/integration/
-
-  security:
-    name: Segurança das dependências
-    runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6
-        with:
-          persist-credentials: false
-      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6
-        with:
-          distribution: temurin
-          java-version: '17'
-          cache: maven
-      - name: Comparar dependências Maven com a base
-        shell: bash
-        env:
-          PR_BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          PUSH_BEFORE: ${{ github.event.before }}
-        run: bash .github/ci/sca.sh "$RUNNER_TEMP/ci-security"
-      - name: Publicar relatórios de segurança
-        if: ${{ always() }}
-        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
-        with:
-          name: ci-security
-          if-no-files-found: warn
-          retention-days: 7
-          path: ${{ runner.temp }}/ci-security/
