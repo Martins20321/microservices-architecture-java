@@ -3,6 +3,7 @@ package com.martinsdev.pagamentos.controller;
 import com.martinsdev.pagamentos.dto.PagamentoCriarRequestDTO;
 import com.martinsdev.pagamentos.dto.PagamentoResponseDTO;
 import com.martinsdev.pagamentos.service.PagamentoService;
+import io.swagger.v3.oas.annotations.security.SecurityRequirement;
 import jakarta.validation.Valid;
 import lombok.RequiredArgsConstructor;
 import org.springframework.data.domain.Page;
@@ -17,6 +18,7 @@ import java.net.URI;
 @RestController
 @RequestMapping("/v1/pagamentos")
 @RequiredArgsConstructor
+@SecurityRequirement(name = "bearer-key")
 public class PagamentoController {
 
     private final PagamentoService service;

@@ -11,11 +11,7 @@ public record ItemPedidoDTO(Long produtoId,
                             String nome,
                             Integer quantidade,
                             BigDecimal valorUnitario) {
-    public ItemPedidoDTO(ItemPedido itemPedido, ProdutoDetailsReservaDTO produto) {
-        this(produto.produtoId(), produto.nomeProduto(), itemPedido.getQuantidade(), itemPedido.getValorUnitario());
-    }
-
     public ItemPedidoDTO(ItemPedido itemPedido) {
-        this(itemPedido.getProdutoId(), null, itemPedido.getQuantidade(), itemPedido.getValorUnitario());
+        this(itemPedido.getProdutoId(), itemPedido.getNomeProduto(), itemPedido.getQuantidade(), itemPedido.getValorUnitario());
     }
 }

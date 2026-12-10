@@ -16,6 +16,9 @@ scrape_configs:
       - targets: ['host.docker.internal:9004'] # endereço do notificacoes-service
         labels:
           application: 'notificacoes-service' # nome do serviço {application=notificacoes-service}
+      - targets: ['host.docker.internal:9005'] # endereço do auth-service
+        labels:
+          application: 'auth-service' # nome do serviço {application=auth-service}
     metrics_path: '/actuator/prometheus' # endpoint do prometheus no spring boot
 
 rule_files:

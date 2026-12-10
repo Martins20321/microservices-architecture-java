@@ -14,7 +14,8 @@ Sistema de Autenticação, Pedidos, Pagamentos, Notificações e Inventário com
 
 ### Local (Desenvolvimento)
 
-<img width="1839" height="725" alt="Diagrama-microservices drawio" src="https://github.com/user-attachments/assets/9ce753ed-451e-40fb-93f7-ac1e0731755f" />
+<img width="1839" height="725" alt="Diagrama-microservices drawio" src="https://github.com/user-attachments/assets/8534d61d-db38-4422-9da3-4d56acdc54f5" />
+
 
 ### AWS (Produção)
 

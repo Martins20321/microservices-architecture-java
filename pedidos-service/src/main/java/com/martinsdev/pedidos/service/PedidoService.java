@@ -50,13 +50,15 @@ public class PedidoService {
             // solicita a reserva passando as informações necessarias
             ProdutoDetailsReservaDTO produtoReserva = produtoClient.solicitarReservaProduto(item.produtoId(), new ReservarProdutoRequestDTO(item.quantidade(), pedido.getId()));
 
+            // salvando o item pedido no banco
             ItemPedido itemPedido = ItemPedido.builder()
                     .produtoId(produtoReserva.produtoId())
+                    .nomeProduto(produtoReserva.nomeProduto())
                     .quantidade(item.quantidade())
                     .valorUnitario(produtoReserva.valorUnitario())
                     .build();
 
-            ItemPedidoDTO itemPedidoDTO = new ItemPedidoDTO(itemPedido, produtoReserva);
+            ItemPedidoDTO itemPedidoDTO = new ItemPedidoDTO(itemPedido); // monta o DTO somente com os dados que agora o ItemPedido armazena e retira a montagem com produtoReserva
 
             itens.add(itemPedido);
             itensDTO.add(itemPedidoDTO);
@@ -69,7 +71,7 @@ public class PedidoService {
         itens.forEach(itemPedido -> itemPedido.setPedido(pedido));
         repository.save(pedido);
 
-        return new PedidoResponseDTO(pedido, itensDTO);
+        return new PedidoResponseDTO(pedido);
     }
 
     //Quando pagamento for criado relacionado a esse pedido, informa o status AGUARDANDO_CONFIRMAR_PAGAMENTO

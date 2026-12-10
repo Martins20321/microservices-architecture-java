@@ -23,6 +23,9 @@ public class ItemPedido {
     @Column(nullable = false, name = "produto_id")
     private Long produtoId;
 
+    @Column(nullable = false, name = "nome_produto", length = 50)
+    private String nomeProduto;
+
     @Column(nullable = false)
     private Integer quantidade;
 

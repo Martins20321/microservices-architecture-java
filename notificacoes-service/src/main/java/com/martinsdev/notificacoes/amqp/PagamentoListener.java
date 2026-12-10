@@ -19,7 +19,9 @@ import org.springframework.messaging.handler.annotation.Payload;
 import org.springframework.stereotype.Service;
 
 import java.io.IOException;
+import java.text.NumberFormat;
 import java.time.format.DateTimeFormatter;
+import java.util.Locale;
 import java.util.stream.Collectors;
 
 
@@ -39,12 +41,13 @@ public class PagamentoListener {
                                          Channel channel,
                                          @Header(AmqpHeaders.DELIVERY_TAG) Long deliveryTag) throws IOException {
 
+        NumberFormat moedaFormat = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"));
         //iterando e já formatando os pedidos
-        String itensFormatados = pagamentoConcluidoEvent.itens().stream().map(item ->
-                                " - Produto: " + item.nome() + "\n"
-                                + " - Quantidade: " + item.quantidade() + "\n"
-                                + " - Valor: R$ " + item.valorUnitario())
-                .collect(Collectors.joining("\n"));
+        String itensFormatados = pagamentoConcluidoEvent.itens().stream().map(
+                item -> "- Produto: " + item.nome() + "\n"
+                                + "    Quantidade: " + item.quantidade() + "\n"
+                                + "    Valor: " + moedaFormat.format(item.valorUnitario()))
+                .collect(Collectors.joining("\n\n"));
 
         String dataFormatada = pagamentoConcluidoEvent.dataCriacaoPedido().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm:ss"));
 
@@ -59,7 +62,7 @@ public class PagamentoListener {
                         Itens do pedido:
                         %s
                         
-                        Valor total do pedido: R$ %.2f
+                        Valor total do pedido: R$ %s
                         
                         Seu pedido está confirmado e seguirá para as próximas etapas de processamento.
                 
@@ -67,7 +70,7 @@ public class PagamentoListener {
                 
                         Atenciosamente,
                         Equipe de Atendimento
-                """, pagamentoConcluidoEvent.pedidoId(), dataFormatada, itensFormatados, pagamentoConcluidoEvent.valorTotal()));
+                        """, pagamentoConcluidoEvent.pedidoId(), dataFormatada, itensFormatados, moedaFormat.format(pagamentoConcluidoEvent.valorTotal())));
 
         mailSender.send(mailMessage);
         channel.basicAck(deliveryTag, false); //Só confirma a mensagem depois do envio da mensagem
