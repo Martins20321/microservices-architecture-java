@@ -41,7 +41,7 @@ public class NotificacoesAQMPConfiguration {
 
     @Bean
     public Binding bindingPagamentoRecusadoNotificacao(Queue pagamentoRecusadoNotificacaoQueue, DirectExchange directExchangePagamento) {
-        return BindingBuilder.bind(pagamentoRecusadoNotificacaoQueue).to(directExchangePagamento).with("pagamento.recusado");
+        return BindingBuilder.bind(pagamentoRecusadoNotificacaoQueue).to(directExchangePagamento).with("pagamento.recusado-notificacao");
     }
 
     @Bean
