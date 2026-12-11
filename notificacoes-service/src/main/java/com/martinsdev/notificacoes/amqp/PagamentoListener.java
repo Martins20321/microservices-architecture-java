@@ -1,10 +1,7 @@
 package com.martinsdev.notificacoes.amqp;
 
-import com.martinsdev.notificacoes.dto.PedidoDTO;
-import com.martinsdev.notificacoes.event.PagamentoConcluidoEvent;
 import com.martinsdev.notificacoes.event.PagamentoConcluidoNotificacaoEvent;
-import com.martinsdev.notificacoes.event.PagamentoRecusadoEvent;
-import com.martinsdev.notificacoes.infra.client.PedidoClient;
+import com.martinsdev.notificacoes.event.PagamentoRecusadoNotificacaoEvent;
 import com.rabbitmq.client.Channel;
 import lombok.RequiredArgsConstructor;
 import org.slf4j.Logger;
@@ -30,7 +27,6 @@ import java.util.stream.Collectors;
 public class PagamentoListener {
 
     private static final Logger log = LoggerFactory.getLogger(PagamentoListener.class);
-    private final PedidoClient pedidoClient;
     private final JavaMailSender mailSender;
 
     @Value("${spring.mail.username}")
@@ -62,7 +58,7 @@ public class PagamentoListener {
                         Itens do pedido:
                         %s
                         
-                        Valor total do pedido: R$ %s
+                        Valor total do pedido: %s
                         
                         Seu pedido está confirmado e seguirá para as próximas etapas de processamento.
                 
@@ -78,22 +74,24 @@ public class PagamentoListener {
         log.info("[CONFIRM] Email enviado com sucesso referente ao pedido: {}", pagamentoConcluidoEvent.pedidoId());
     }
 
+    // usando o snapshot de pedido e itens que foi tirado e enviado pelo servico de pagamentos
     @RabbitListener(queues = "pagamento.recusado-notificacao", containerFactory = "simpleRabbitListenerContainerFactory")
-    public void receivePagamentoRecusado(@Payload PagamentoRecusadoEvent pagamentoRecusado,
+    public void receivePagamentoRecusado(@Payload PagamentoRecusadoNotificacaoEvent pagamentoRecusado,
                                          Channel channel,
                                          @Header(AmqpHeaders.DELIVERY_TAG) Long deliveryTag) throws IOException {
-        PedidoDTO pedido = pedidoClient.buscarPedido(pagamentoRecusado.pedidoId());
+        NumberFormat moedaFormat = NumberFormat.getCurrencyInstance(Locale.forLanguageTag("pt-BR"));
 
-        String itensFormatados = pedido.itens().stream().map(item ->
-                                " - Quantidade: " + item.quantidade() + "\n"
-                                + " - Valor: R$ " + item.valorUnitario())
-                .collect(Collectors.joining("\n"));
+        String itensFormatados = pagamentoRecusado.itens().stream().map(
+                item -> "- Produto: " + item.nome() + "\n"
+                        + "    Quantidade: " + item.quantidade() + "\n"
+                        + "    Valor: " + moedaFormat.format(item.valorUnitario()))
+                .collect(Collectors.joining("\n\n"));
 
-        String dataFormatada = pedido.dataCriacao().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm:ss"));
+        String dataFormatada = pagamentoRecusado.dataCriacaoPedido().format(DateTimeFormatter.ofPattern("dd/MM/yyyy 'às' HH:mm:ss"));
 
         SimpleMailMessage mailMessage = new SimpleMailMessage();
         mailMessage.setTo(destinatario);
-        mailMessage.setSubject("Pagamento não aprovado - Pedido #" + pedido.id());
+        mailMessage.setSubject("Pagamento não aprovado - Pedido #" + pagamentoRecusado.pedidoId());
         mailMessage.setText(String.format("""
                 Prezado(a) cliente,
                 
@@ -102,17 +100,18 @@ public class PagamentoListener {
                 Itens do pedido:
                 %s
                 
+                Valor total cancelado: %s
                 
                 O pedido foi cancelado em decorrência da recusa do pagamento.
                 Caso deseje refazer a compra, entre em contato com nossa equipe ou tente novamente através de nossos canais oficiais.
                 
                 Atenciosamente,
                 Equipe de Atendimento
-                """, pedido.id(), dataFormatada, itensFormatados));
+                """, pagamentoRecusado.pedidoId(), dataFormatada, itensFormatados, moedaFormat.format(pagamentoRecusado.valorTotal())));
 
         mailSender.send(mailMessage);
         channel.basicAck(deliveryTag, false); //Só confirma a mensagem depois do envio da mensagem
 
-        log.info("[CONFIRM] Email de recusado enviado com sucesso referente ao pedido: " + pedido.id());
+        log.info("[CONFIRM] Email de recusado enviado com sucesso referente ao pedido: {}", pagamentoRecusado.pedidoId());
     }
 }
