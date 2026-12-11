@@ -2,10 +2,7 @@ package com.martinsdev.pagamentos.service;
 
 import com.martinsdev.pagamentos.dto.PagamentoCriarRequestDTO;
 import com.martinsdev.pagamentos.dto.PagamentoResponseDTO;
-import com.martinsdev.pagamentos.event.PagamentoConcluidoEvent;
-import com.martinsdev.pagamentos.event.PagamentoConcluidoNotificacaoEvent;
-import com.martinsdev.pagamentos.event.PagamentoCriadoEvent;
-import com.martinsdev.pagamentos.event.PagamentoRecusadoEvent;
+import com.martinsdev.pagamentos.event.*;
 import com.martinsdev.pagamentos.infra.client.PedidoClient;
 import com.martinsdev.pagamentos.infra.client.dto.ItemPedidoDTO;
 import com.martinsdev.pagamentos.infra.client.dto.PedidoDTO;
@@ -186,6 +183,25 @@ public class PagamentoService {
                 }
                 , correlationData);
 
+        CorrelationData correlationDataNotificacao = new CorrelationData(UUID.randomUUID().toString());
+        rabbitTemplate.convertAndSend("pagamentos.ex",
+                "pagamento.recusado-notificacao",
+                new PagamentoRecusadoNotificacaoEvent(pagamento.getPedidoId(),
+                        pagamento.getDataCriacaoPedido(),
+                        pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList(),
+                        pagamento.getValor()),
+                message -> {
+            TextMapSetter<MessageProperties> setter = (carrier, key, value) -> carrier.setHeader(key, value);
+
+            GlobalOpenTelemetry.get()
+                    .getPropagators()
+                    .getTextMapPropagator()
+                    .inject(Context.current(), message.getMessageProperties(), setter);
+
+            return message;
+                }
+                , correlationDataNotificacao);
+
         return new PagamentoResponseDTO(pagamento);
     }
 
@@ -215,8 +231,8 @@ public class PagamentoService {
         throw new ServiceUnavailableException("Serviço indisponível no momento. Tente novamente mais tarde.");
     }
 
-    private static PagamentoConcluidoNotificacaoEvent.Item converterItemSnapshot(ItemSnapshot itemSnapshot) {
-        return new PagamentoConcluidoNotificacaoEvent.Item(itemSnapshot.produtoId(),
+    private static ItemNotificacao converterItemSnapshot(ItemSnapshot itemSnapshot) {
+        return new ItemNotificacao(itemSnapshot.produtoId(),
                 itemSnapshot.nome(),
                 itemSnapshot.quantidade(),
                 itemSnapshot.valorUnitario());
