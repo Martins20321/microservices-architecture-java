@@ -6,12 +6,7 @@ import java.util.List;
 
 public record PagamentoConcluidoNotificacaoEvent(Long pedidoId,
                                                  LocalDateTime dataCriacaoPedido,
-                                                 List<Item> itens,
+                                                 List<ItemNotificacao> itens,
                                                  BigDecimal valorTotal) {
-    public static record Item(Long produtoId,
-                              String nome,
-                              Integer quantidade,
-                              BigDecimal valorUnitario) {
-    }
 }
 
