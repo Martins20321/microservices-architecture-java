@@ -42,6 +42,7 @@ public class PagamentoService {
     private final PagamentoRepository repository;
     private final PedidoClient pedidoClient;
     private final RabbitTemplate rabbitTemplate;
+    private final OutboxService outboxService;
 
     public Page<PagamentoResponseDTO> buscarTodos(Pageable pageable) {
         return repository.findAll(pageable).map(PagamentoResponseDTO::new);
@@ -110,7 +111,7 @@ public class PagamentoService {
         }
     }
 
-    @Transactional
+    @Transactional // irá garantir atomicidade em tres documentos diferentes (transacao multi-documentos)
     public PagamentoResponseDTO aprovarPagamento(String id) {
         Pagamento pagamento = buscarPagamentoPendente(id);
 
@@ -118,43 +119,55 @@ public class PagamentoService {
         pagamento.setDataAtualizacao(LocalDateTime.now());
 
         repository.save(pagamento);
-        //Passando já com o JacksonConveter, com exchange e a routing key
-        CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
-        rabbitTemplate.convertAndSend("pagamentos.ex",
-                "pagamento.aprovado",
-                new PagamentoConcluidoEvent(pagamento.getPedidoId()),
-                message -> {
-                    TextMapSetter<MessageProperties> setter = (carrier, key, value) -> carrier.setHeader(key, value);
 
-                    GlobalOpenTelemetry.get()
-                            .getPropagators()
-                            .getTextMapPropagator()
-                            .inject(Context.current(), message.getMessageProperties(), setter);
-
-                    return message;
-                }
-                , correlationData);
-
-        // publicar uma nova mensagem especificamente ao servico de notificacoes para poder fazer a montagem do email
-        // em caso de uma das mensagens falhar, sera tratada futuramente com Transactional Outbox
-        CorrelationData correlationDataNotificacao = new CorrelationData(UUID.randomUUID().toString());
-        rabbitTemplate.convertAndSend("pagamentos.ex",
-                "pagamento.aprovado-notificacao", // routing key especifica
+        // gravar o evento no banco outbox
+        // evento para pedidos e inventario
+        outboxService.gravarEvent(pagamento.getPedidoId(), "pagamento.aprovado", new PagamentoConcluidoEvent(pagamento.getPedidoId()));
+        // evento especifico para o notificacoes e montar o email usando o snapshot
+        outboxService.gravarEvent(pagamento.getPedidoId(),
+                "pagamento.aprovado-notificacao",
                 new PagamentoConcluidoNotificacaoEvent(pagamento.getPedidoId(),
                         pagamento.getDataCriacaoPedido(),
                         pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList(),
-                        pagamento.getValor()),
-                message -> {
-                    TextMapSetter<MessageProperties> setter = ((carrier, key, value) -> carrier.setHeader(key, value));
+                        pagamento.getValor()));
 
-                    GlobalOpenTelemetry.get()
-                            .getPropagators()
-                            .getTextMapPropagator()
-                            .inject(Context.current(), message.getMessageProperties(), setter);
-
-                    return message;
-                },
-                correlationDataNotificacao);
+        //Passando já com o JacksonConveter, com exchange e a routing key
+//        CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
+//        rabbitTemplate.convertAndSend("pagamentos.ex",
+//                "pagamento.aprovado",
+//                new PagamentoConcluidoEvent(pagamento.getPedidoId()),
+//                message -> {
+//                    TextMapSetter<MessageProperties> setter = (carrier, key, value) -> carrier.setHeader(key, value);
+//
+//                    GlobalOpenTelemetry.get()
+//                            .getPropagators()
+//                            .getTextMapPropagator()
+//                            .inject(Context.current(), message.getMessageProperties(), setter);
+//
+//                    return message;
+//                }
+//                , correlationData);
+//
+//        // publicar uma nova mensagem especificamente ao servico de notificacoes para poder fazer a montagem do email
+//        // em caso de uma das mensagens falhar, sera tratada futuramente com Transactional Outbox
+//        CorrelationData correlationDataNotificacao = new CorrelationData(UUID.randomUUID().toString());
+//        rabbitTemplate.convertAndSend("pagamentos.ex",
+//                "pagamento.aprovado-notificacao", // routing key especifica
+//                new PagamentoConcluidoNotificacaoEvent(pagamento.getPedidoId(),
+//                        pagamento.getDataCriacaoPedido(),
+//                        pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList(),
+//                        pagamento.getValor()),
+//                message -> {
+//                    TextMapSetter<MessageProperties> setter = ((carrier, key, value) -> carrier.setHeader(key, value));
+//
+//                    GlobalOpenTelemetry.get()
+//                            .getPropagators()
+//                            .getTextMapPropagator()
+//                            .inject(Context.current(), message.getMessageProperties(), setter);
+//
+//                    return message;
+//                },
+//                correlationDataNotificacao);
 
         return new PagamentoResponseDTO(pagamento);
     }
