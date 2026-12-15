@@ -7,7 +7,7 @@ import org.springframework.data.mongodb.core.mapping.Document;
 
 import java.time.LocalDateTime;
 
-@Document(value = "tb_outbox")
+@Document(collection = "outbox")
 @NoArgsConstructor
 @AllArgsConstructor
 @Builder
