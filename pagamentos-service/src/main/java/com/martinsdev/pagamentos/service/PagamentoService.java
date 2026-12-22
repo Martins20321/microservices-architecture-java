@@ -172,6 +172,7 @@ public class PagamentoService {
         return new PagamentoResponseDTO(pagamento);
     }
 
+    @Transactional
     public PagamentoResponseDTO recusarPagamento(String id) {
         Pagamento pagamento = buscarPagamentoPendente(id);
 
@@ -180,40 +181,15 @@ public class PagamentoService {
 
         repository.save(pagamento);
 
-        CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
-        rabbitTemplate.convertAndSend("pagamentos.ex",
-                "pagamento.recusado",
-                new PagamentoRecusadoEvent(pagamento.getPedidoId()),
-                message -> {
-                    TextMapSetter<MessageProperties> setter = ((carrier, key, value) -> carrier.setHeader(key, value));
-
-                    GlobalOpenTelemetry.get()
-                            .getPropagators()
-                            .getTextMapPropagator()
-                            .inject(Context.current(), message.getMessageProperties(), setter);
-
-                    return message;
-                }
-                , correlationData);
-
-        CorrelationData correlationDataNotificacao = new CorrelationData(UUID.randomUUID().toString());
-        rabbitTemplate.convertAndSend("pagamentos.ex",
+        // gravar o evento para pedidos e inventario
+        outboxService.gravarEvent(pagamento.getPedidoId(), "pagamento.recusado", new PagamentoRecusadoEvent(pagamento.getPedidoId()));
+        // gravar o evento para o notificacoes - precisa do snapshot armazenado
+        outboxService.gravarEvent(pagamento.getPedidoId(),
                 "pagamento.recusado-notificacao",
                 new PagamentoRecusadoNotificacaoEvent(pagamento.getPedidoId(),
                         pagamento.getDataCriacaoPedido(),
                         pagamento.getItens().stream().map(itemSnapshot -> converterItemSnapshot(itemSnapshot)).toList(),
-                        pagamento.getValor()),
-                message -> {
-            TextMapSetter<MessageProperties> setter = (carrier, key, value) -> carrier.setHeader(key, value);
-
-            GlobalOpenTelemetry.get()
-                    .getPropagators()
-                    .getTextMapPropagator()
-                    .inject(Context.current(), message.getMessageProperties(), setter);
-
-            return message;
-                }
-                , correlationDataNotificacao);
+                        pagamento.getValor()));
 
         return new PagamentoResponseDTO(pagamento);
     }
