@@ -15,6 +15,7 @@ import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.List;
@@ -31,7 +32,7 @@ public class OutboxPublisher {
 
     private final OutboxRepository outboxRepository;
     private final RabbitTemplate rabbitTemplate;
-    private static final int NUMERO_MAXIMO_TENTATIVAS = 3;
+    private static final Duration TEMPO_MAXIMO = Duration.ofHours(1);
 
     // montagem da message para poder enviar ao RabbitMQ. O JSON já está pronto no banco
     private Message montarMensagem(OutboxEvent outboxEvent) {
@@ -101,19 +102,25 @@ public class OutboxPublisher {
 
     private void errorPublicacao(OutboxEvent event, Exception exception) {
         event.setTentativas(event.getTentativas() + 1);
-        if (event.getTentativas() > NUMERO_MAXIMO_TENTATIVAS) {
+        if (Duration.between(event.getDataCriacao(), LocalDateTime.now()).compareTo(TEMPO_MAXIMO) > 0) {
             event.setStatusOutbox(StatusOutbox.FALHA);
+            log.error("[ERROR] Evento abandonado após exceder o tempo máximo " +
+                    "PedidoId: {}. " +
+                    "EventId: {}. " +
+                    "Routing key: {}. " +
+                    "Tentativas: {}. " +
+                    "Status Outbox: {}", event.getPedidoId(), event.getId(), event.getRoutingKey(), event.getTentativas(), event.getStatusOutbox());
         }
         outboxRepository.save(event);
 
-        if (exception != null) {
+         if (exception != null && event.getStatusOutbox() != StatusOutbox.FALHA) {
             log.error("[ERROR] Falha na publicação do evento. " +
                     "EventId: {}. " +
                     "Routing key: {}. " +
                     "Tentativas: {}. " +
                     "Tipo de execeção: [{}]. " +
                     "Causa: ", event.getId(), event.getRoutingKey(), event.getTentativas(), exception.getClass(), exception);
-        } else {
+        } else if (event.getStatusOutbox() != StatusOutbox.FALHA){
             log.error("[ERROR] Falha na publicação do evento. " +
                     "EventId: {}. " +
                     "Routing key: {}. " +
