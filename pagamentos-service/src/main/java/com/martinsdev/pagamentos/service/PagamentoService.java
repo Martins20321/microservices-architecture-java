@@ -16,14 +16,8 @@ import com.martinsdev.pagamentos.model.enums.StatusPagamento;
 import com.martinsdev.pagamentos.repository.PagamentoRepository;
 import feign.FeignException;
 import io.github.resilience4j.circuitbreaker.annotation.CircuitBreaker;
-import io.opentelemetry.api.GlobalOpenTelemetry;
-import io.opentelemetry.context.Context;
-import io.opentelemetry.context.propagation.TextMapSetter;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.amqp.core.MessageProperties;
-import org.springframework.amqp.rabbit.connection.CorrelationData;
-import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
 import org.springframework.stereotype.Service;
@@ -32,7 +26,6 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.UUID;
 
 @Service
 @RequiredArgsConstructor
@@ -41,8 +34,8 @@ public class PagamentoService {
 
     private final PagamentoRepository repository;
     private final PedidoClient pedidoClient;
-    private final RabbitTemplate rabbitTemplate;
     private final OutboxService outboxService;
+    private final PagamentoPersistenciaService persistenciaService;
 
     public Page<PagamentoResponseDTO> buscarTodos(Pageable pageable) {
         return repository.findAll(pageable).map(PagamentoResponseDTO::new);
@@ -85,25 +78,9 @@ public class PagamentoService {
                     .itens(itens.stream().map(ItemSnapshot::new).toList()) // converte DTO para Snapshot
                     .build();
 
-            repository.save(pagamento);
-
-            //Utilizando o Publisher Confirms
-            CorrelationData correlationData = new CorrelationData(UUID.randomUUID().toString());
-            rabbitTemplate.convertAndSend("pagamentos.ex",
-                    "pagamento.aguardado-pedido",
-                    new PagamentoCriadoEvent(pagamentoDTO.pedidoId()),
-                    message -> {
-                        // setter - ensinando o TextMapPropagator como escrever no MessageProperties
-                        TextMapSetter<MessageProperties> setter = (carrier, key, value) -> carrier.setHeader(key, value);
-
-                        GlobalOpenTelemetry.get()
-                                .getPropagators()
-                                .getTextMapPropagator()
-                                .inject(Context.current(), message.getMessageProperties(), setter);
-
-                        return message;
-                    }
-                    , correlationData);
+            // metodo para gravar o pagamento na colecao 'pagamentos' e o evento na colecao 'outbox'
+            // esta sendo criado este metodo, para que seja um metodo de fora chamando um @Transactional e desta forma seja criado o proxy envolvendo o metodo e nao usar this.metodo() e o @Transactional seria ignorado
+            persistenciaService.salvarComEvento(pagamento);
 
             return new PagamentoResponseDTO(pagamento);
         } catch (FeignException.NotFound e) {
